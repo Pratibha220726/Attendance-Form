@@ -363,6 +363,8 @@
 
     .b-present { background: #DCFCE7; color: #15803D; }
     .b-absent  { background: #FEE2E2; color: #991B1B; }
+    .b-standby { background: #FEF9C3; color: #854D0E; }
+    .b-project { background: #DBEAFE; color: #1E40AF; }
 
     .empty {
       text-align: center;
@@ -556,6 +558,8 @@
             <th>Date</th>
             <th>Status</th>
             <th>Type</th>
+            <th>Assignment</th>
+            <th>Project Name</th>
           </tr>
         </thead>
         <tbody id="checklist-body"></tbody>
@@ -597,6 +601,8 @@
             <th>Month</th>
             <th>Status</th>
             <th>Detail</th>
+            <th>Assignment</th>
+            <th>Project</th>
           </tr>
         </thead>
         <tbody id="att-tbody">
@@ -756,6 +762,18 @@ function generateChecklist(){
             <option value="">Select status first</option>
           </select>
         </td>
+        <td>
+          <select id="assign-${iso}" onchange="toggleProject('${iso}')">
+            <option value="">—</option>
+            <option value="Standby">Standby</option>
+            <option value="On Project">On Project</option>
+          </select>
+        </td>
+        <td>
+          <input type="text" id="project-${iso}" placeholder="Enter project name"
+            style="display:none; padding:7px 10px; font-size:13px; border-radius:6px; border:1.5px solid var(--border); width:100%; min-width:140px;"/>
+          <span id="project-na-${iso}" style="color:var(--text-lt); font-size:13px;">—</span>
+        </td>
       </tr>`;
     current.setDate(current.getDate()+1);
   }
@@ -764,12 +782,35 @@ function generateChecklist(){
 function toggleType(iso){
   const status = document.getElementById(`status-${iso}`).value;
   const type   = document.getElementById(`type-${iso}`);
+  const assignSel = document.getElementById(`assign-${iso}`);
   if(status==='Present'){
     type.innerHTML = `<option value="">Select</option><option value="Office">Office</option><option value="Site">Site</option>`;
+    assignSel.disabled = false;
   } else if(status==='Absent'){
     type.innerHTML = `<option value="">Select</option><option value="Holiday">Holiday</option><option value="Leave">Leave</option>`;
+    assignSel.value = '';
+    assignSel.disabled = true;
+    toggleProject(iso);
   } else {
     type.innerHTML = `<option value="">Select status first</option>`;
+    assignSel.value = '';
+    assignSel.disabled = true;
+    toggleProject(iso);
+  }
+}
+
+function toggleProject(iso){
+  const assign = document.getElementById(`assign-${iso}`).value;
+  const projectInput = document.getElementById(`project-${iso}`);
+  const projectNA    = document.getElementById(`project-na-${iso}`);
+  if(assign === 'On Project'){
+    projectInput.style.display = 'block';
+    projectNA.style.display    = 'none';
+    projectInput.focus();
+  } else {
+    projectInput.style.display = 'none';
+    projectInput.value         = '';
+    projectNA.style.display    = 'inline';
   }
 }
 
@@ -805,7 +846,11 @@ function submitChecklist(){
     const exists = entries.find(e=>
       e.name.toLowerCase()===name.toLowerCase() && e.date===iso);
     if(exists) return;
-    entries.push({ date:iso, name, status, detail, cycle:getCurrentCycle().key });
+    const assignSel    = document.getElementById(`assign-${iso}`);
+    const projectInput = document.getElementById(`project-${iso}`);
+    const assignment   = assignSel ? assignSel.value : '';
+    const project      = (assignment === 'On Project' && projectInput) ? projectInput.value.trim() : '';
+    entries.push({ date:iso, name, status, detail, assignment, project, cycle:getCurrentCycle().key });
     added++;
   });
   save();
@@ -881,7 +926,7 @@ function renderTracker(){
   document.getElementById('tracker-info').textContent =
     filtered.length + ' record' + (filtered.length!==1?'s':'') + ' shown';
   if(!filtered.length){
-    tbody.innerHTML = `<tr><td colspan="5" class="empty">No entries found.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">No entries found.</td></tr>`;
     return;
   }
   const sorted = [...filtered].sort((a,b)=>a.date.localeCompare(b.date));
@@ -892,6 +937,10 @@ function renderTracker(){
       <td>${cycleLabelFromKey(e.cycle)}</td>
       <td><span class="badge ${e.status==='Present'?'b-present':'b-absent'}">${e.status}</span></td>
       <td>${e.detail}</td>
+      <td>${e.assignment
+        ? `<span class="badge ${e.assignment==='On Project'?'b-project':'b-standby'}">${e.assignment}</span>`
+        : '—'}</td>
+      <td>${e.project ? `<span style="font-weight:600;color:var(--navy)">${e.project}</span>` : '—'}</td>
     </tr>`).join('');
 }
 
@@ -900,13 +949,13 @@ function exportToExcel(){
   const filtered = getFilteredEntries();
   if(!filtered.length){ alert('No records to export.'); return; }
   const sorted = [...filtered].sort((a,b)=>a.date.localeCompare(b.date));
-  const wsData = [['Date','Employee Name','Attendance Month','Status','Detail']];
+  const wsData = [['Date','Employee Name','Attendance Month','Status','Detail','Assignment','Project Name']];
   sorted.forEach(e=>{
-    wsData.push([fmtISO(e.date), e.name, cycleLabelFromKey(e.cycle), e.status, e.detail]);
+    wsData.push([fmtISO(e.date), e.name, cycleLabelFromKey(e.cycle), e.status, e.detail, e.assignment||'', e.project||'']);
   });
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet(wsData);
-  ws['!cols'] = [{wch:16},{wch:24},{wch:18},{wch:12},{wch:14}];
+  ws['!cols'] = [{wch:16},{wch:24},{wch:18},{wch:12},{wch:14},{wch:14},{wch:24}];
   XLSX.utils.book_append_sheet(wb, ws, 'Attendance');
   const cycleVal = document.getElementById('filter-cycle').value;
   const nameVal  = document.getElementById('filter-name').value;
