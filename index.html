@@ -500,6 +500,8 @@
   </style>
 </head>
 <body>
+<!-- Firebase Setup Notice -->
+<div id="firebase-notice" style="background:#1E2A52;color:#E8C97A;padding:14px 24px;font-family:Outfit,sans-serif;font-size:14px;text-align:center;border-bottom:2px solid #C9A84C;">⚙️ <strong>Setup required:</strong> Replace <code style="background:#0003;padding:2px 6px;border-radius:4px;">FIREBASE_CONFIG</code> values in this file with your Firebase project credentials. <a href="https://console.firebase.google.com/" target="_blank" style="color:#E8C97A;margin-left:8px;text-decoration:underline;">Open Firebase Console →</a></div>
 
 <!-- ── HEADER ── -->
 <header class="site-header">
@@ -633,10 +635,28 @@
   </div>
 </div>
 
-<script>
+<script type="module">
 // ── CONFIG ──────────────────────────────────
 const TRACKER_PASSWORD = 'admin123';
+
+// ── FIREBASE CONFIG — replace with your own from Firebase Console ──
+const FIREBASE_CONFIG = {
+  apiKey:            "YOUR_API_KEY",
+  authDomain:        "YOUR_PROJECT.firebaseapp.com",
+  projectId:         "YOUR_PROJECT_ID",
+  storageBucket:     "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "YOUR_SENDER_ID",
+  appId:             "YOUR_APP_ID"
+};
 // ────────────────────────────────────────────
+
+import { initializeApp }                          from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getFirestore, collection, addDoc,
+         getDocs, query, orderBy, onSnapshot }    from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp(FIREBASE_CONFIG);
+const db  = getFirestore(app);
+const COL = collection(db, 'attendance');
 
 const MONTHS = ['January','February','March','April','May','June',
                 'July','August','September','October','November','December'];
@@ -644,9 +664,18 @@ const MONTHS = ['January','February','March','April','May','June',
 let entries = [];
 let trackerUnlocked = false;
 
-try { entries = JSON.parse(localStorage.getItem('att_v3') || '[]'); } catch(e){}
+// ── REAL-TIME LISTENER — all devices stay in sync ──
+onSnapshot(query(COL, orderBy('date')), (snapshot) => {
+  entries = snapshot.docs.map(d => ({ _id: d.id, ...d.data() }));
+  updateCount();
+  if (trackerUnlocked) renderTracker();
+});
 
-function save(){ localStorage.setItem('att_v3', JSON.stringify(entries)); }
+async function save(newRecords){
+  for (const rec of newRecords) {
+    await addDoc(COL, rec);
+  }
+}
 
 // ── GENERATE ALL 12 CYCLES FOR A GIVEN YEAR ──
 function getCycles(year){
@@ -831,11 +860,16 @@ function showBanner(type, msg){
   }
 }
 
-function submitChecklist(){
+async function submitChecklist(){
   const name = document.getElementById('emp-name').value.trim();
   if(!name){ showBanner('err','Please enter employee name.'); return; }
+
+  // Disable button while saving
+  const btn = document.querySelector('button[onclick="submitChecklist()"]');
+  if(btn){ btn.disabled = true; btn.textContent = 'Saving…'; }
+
   const rows = document.querySelectorAll('#checklist-body tr');
-  let added = 0;
+  const newRecords = [];
   rows.forEach(row=>{
     const statusSel = row.querySelector('select[id^="status-"]');
     const typeSel   = row.querySelector('select[id^="type-"]');
@@ -850,17 +884,22 @@ function submitChecklist(){
     const projectInput = document.getElementById(`project-${iso}`);
     const assignment   = assignSel ? assignSel.value : '';
     const project      = (assignment === 'On Project' && projectInput) ? projectInput.value.trim() : '';
-    entries.push({ date:iso, name, status, detail, assignment, project, cycle:getCurrentCycle().key });
-    added++;
+    newRecords.push({ date:iso, name, status, detail, assignment, project, cycle:getCurrentCycle().key });
   });
-  save();
-  updateCount();
-  if(added){
-    showBanner('ok', added + ' attendance records added successfully.');
-    resetChecklist();
+
+  if(newRecords.length){
+    try {
+      await save(newRecords);
+      showBanner('ok', newRecords.length + ' attendance records saved successfully.');
+      resetChecklist();
+    } catch(err) {
+      showBanner('err', 'Save failed: ' + err.message);
+    }
   } else {
     showBanner('err','No attendance selected, or all records already exist.');
   }
+
+  if(btn){ btn.disabled = false; btn.textContent = 'Submit Attendance'; }
 }
 
 function updateCount(){
@@ -978,6 +1017,20 @@ function switchTab(t){
 
 populateSelects();
 updateCount();
+
+// ── expose functions to global scope (required for type="module") ──
+window.submitChecklist   = submitChecklist;
+window.exportToExcel     = exportToExcel;
+window.switchTab         = switchTab;
+window.generateChecklist = generateChecklist;
+window.toggleType        = toggleType;
+window.toggleProject     = toggleProject;
+window.resetChecklist    = resetChecklist;
+window.requestTracker    = requestTracker;
+window.checkPassword     = checkPassword;
+window.lockTracker       = lockTracker;
+window.changeYear        = changeYear;
+window.renderTracker     = renderTracker;
 </script>
 </body>
 </html>
